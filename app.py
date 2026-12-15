@@ -14,7 +14,7 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# Custom CSS
+# Custom CSS untuk gaya visual
 st.markdown("""
     <style>
     .stApp {
@@ -86,41 +86,51 @@ def load_iris_data():
 
 df_full = load_iris_data()
 
-# Ambil 100 sampel agar total Train + Test pas 100
+# Ambil 100 sampel agar total Train + Test maksimal 100
 df_iris = df_full.sample(n=100, random_state=42).reset_index(drop=True)
 
-# --- SIDEBAR: PANEL KONTROL ---
+# --- SIDEBAR: PANEL KONTROL (SEMUA INPUT AKTIF) ---
 with st.sidebar:
     st.title("Panel Kontrol")
     st.divider()
 
-    st.markdown("### 📥 INPUT DATA (Train Manual, Test Otomatis)")
+    st.markdown("### 📥 INPUT DATA (Manual)")
 
+    # 1. Input Manual Jumlah Data Train
     train_size = st.number_input(
         "Jumlah Data Train (Latih)",
         min_value=10,
         max_value=95,
         value=80,
         step=1,
-        help="Masukkan jumlah data untuk pelatihan (maksimal 95)"
+        help="Masukkan jumlah data latih (10 - 95)"
     )
 
-    test_size = 100 - int(train_size)
+    # Batas maksimal Data Test agar Train + Test tidak melebihi 100
+    maks_test = 100 - int(train_size)
 
-    st.number_input(
-        "Jumlah Data Test (Uji) - Otomatis",
-        value=test_size,
-        disabled=True,
-        help="Jumlah data uji dihitung otomatis agar total data latih + uji pas 100"
+    # 2. Input Manual Jumlah Data Test
+    test_size = st.number_input(
+        "Jumlah Data Test (Uji)",
+        min_value=5,
+        max_value=maks_test,
+        value=min(20, maks_test),
+        step=1,
+        help=f"Masukkan jumlah data uji (maksimal {maks_test} agar total tidak lebih dari 100)"
     )
 
-    st.number_input(
+    # 3. Input Manual Jumlah Data Baru / Prediksi
+    jumlah_uji_baru = st.number_input(
         "Data Baru / Prediksi (Uji)",
+        min_value=1,
+        max_value=10,
         value=1,
-        disabled=True
+        step=1,
+        help="Jumlah sampel bunga baru yang ingin diprediksi (1 - 10)"
     )
 
-    st.caption("Jumlah data test otomatis dihitung dari sisa total data (100 - Train)")
+    total_pakai = int(train_size) + int(test_size)
+    st.caption(f"Total dipakai: {total_pakai} dari 100 sampel (Sisa: {100 - total_pakai})")
     st.divider()
 
     st.markdown("### ⚙️ PARAMETER KNN")
@@ -135,7 +145,7 @@ with st.sidebar:
 
     metrik = st.selectbox(
         "Metrik",
-        options=["Euclidean Distance"],
+        options=["Euclidean Distance", "Manhattan Distance"],
         index=0
     )
 
@@ -150,18 +160,24 @@ with st.sidebar:
 X = df_iris[['SepalLengthCm', 'SepalWidthCm', 'PetalLengthCm', 'PetalWidthCm']].to_numpy(dtype=float)
 y = df_iris['Species'].astype(str).to_numpy()
 
-# Pengaman stratify agar tidak error saat train/test berukuran kecil
-use_stratify = y if (train_size >= 6 and test_size >= 6) else None
+# Split data dengan pengaman stratify
+try:
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y,
+        train_size=int(train_size),
+        test_size=int(test_size),
+        random_state=42,
+        stratify=y
+    )
+except ValueError:
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y,
+        train_size=int(train_size),
+        test_size=int(test_size),
+        random_state=42
+    )
 
-X_train, X_test, y_train, y_test = train_test_split(
-    X, y,
-    train_size=int(train_size),
-    test_size=int(test_size),
-    random_state=42,
-    stratify=use_stratify
-)
-
-# Normalisasi data
+# Normalisasi fitur
 scaler = MinMaxScaler()
 if normalisasi:
     X_train_scaled = scaler.fit_transform(X_train)
@@ -172,47 +188,87 @@ else:
 
 # Latih Model KNN
 k_efektif = min(int(nilai_k), len(X_train))
-knn = KNeighborsClassifier(n_neighbors=k_efektif, metric='euclidean')
+metric_param = 'euclidean' if metrik == "Euclidean Distance" else 'manhattan'
+knn = KNeighborsClassifier(n_neighbors=k_efektif, metric=metric_param)
 knn.fit(X_train_scaled, y_train)
 
 # --- HALAMAN UTAMA ---
 st.markdown('<div class="main-title">Aplikasi Klasifikasi KNN - Dataset Iris</div>', unsafe_allow_html=True)
-st.markdown(f'<div class="sub-title">Prediksi Spesies Bunga Iris Menggunakan Perhitungan K-Nearest Neighbors (K = {k_efektif}) - Data Manual</div>', unsafe_allow_html=True)
+st.markdown(
+    f'<div class="sub-title">Prediksi Spesies Bunga Iris Menggunakan Perhitungan K-Nearest Neighbors (K = {k_efektif}) - Data Manual</div>',
+    unsafe_allow_html=True
+)
 
 # --- SECTION 1: MASUKKAN DATA BUNGA BARU & HASIL PREDIKSI ---
 with st.container(border=True):
     st.markdown('<div class="section-header">1. Masukkan Data Bunga Baru & Hasil Prediksi</div>', unsafe_allow_html=True)
 
-    col1, col2, col3, col4, col5 = st.columns([2, 2, 2, 2, 1.5])
-    with col1:
-        sl = st.number_input("Sepal Length (cm)", min_value=1.0, max_value=10.0, value=6.7, step=0.1)
-    with col2:
-        sw = st.number_input("Sepal Width (cm)", min_value=1.0, max_value=10.0, value=3.0, step=0.1)
-    with col3:
-        pl = st.number_input("Petal Length (cm)", min_value=1.0, max_value=10.0, value=5.2, step=0.1)
-    with col4:
-        pw = st.number_input("Petal Width (cm)", min_value=1.0, max_value=10.0, value=2.3, step=0.1)
-    with col5:
-        st.write("")
-        st.write("")
-        btn_prediksi = st.button("Hitung & Prediksi", type="primary", use_container_width=True)
+    if int(jumlah_uji_baru) == 1:
+        col1, col2, col3, col4, col5 = st.columns([2, 2, 2, 2, 1.5])
+        with col1:
+            sl = st.number_input("Sepal Length (cm)", min_value=0.1, max_value=15.0, value=6.7, step=0.1)
+        with col2:
+            sw = st.number_input("Sepal Width (cm)", min_value=0.1, max_value=15.0, value=3.0, step=0.1)
+        with col3:
+            pl = st.number_input("Petal Length (cm)", min_value=0.1, max_value=15.0, value=5.2, step=0.1)
+        with col4:
+            pw = st.number_input("Petal Width (cm)", min_value=0.1, max_value=15.0, value=2.3, step=0.1)
+        with col5:
+            st.write("")
+            st.write("")
+            btn_prediksi = st.button("Hitung & Prediksi", type="primary", use_container_width=True)
 
-    new_sample = np.array([[sl, sw, pl, pw]], dtype=float)
-    new_sample_scaled = scaler.transform(new_sample) if normalisasi else new_sample
+        sampel_input = np.array([[sl, sw, pl, pw]], dtype=float)
+    else:
+        st.caption(f"Edit angka pada {int(jumlah_uji_baru)} baris data baru di bawah ini:")
+        contoh_baris = [
+            [6.7, 3.0, 5.2, 2.3],
+            [5.1, 3.5, 1.4, 0.2],
+            [5.9, 3.0, 4.2, 1.5],
+            [6.3, 2.9, 5.6, 1.8],
+            [4.9, 3.1, 1.5, 0.1],
+            [6.1, 2.8, 4.7, 1.2],
+            [7.2, 3.6, 6.1, 2.5],
+            [5.4, 3.9, 1.7, 0.4],
+            [5.7, 2.8, 4.1, 1.3],
+            [6.5, 3.0, 5.8, 2.2],
+        ]
+        df_baru_default = pd.DataFrame(
+            contoh_baris[:int(jumlah_uji_baru)],
+            columns=['Sepal Length (cm)', 'Sepal Width (cm)', 'Petal Length (cm)', 'Petal Width (cm)']
+        )
+        df_baru_edit = st.data_editor(df_baru_default, use_container_width=True, hide_index=True)
+        sampel_input = df_baru_edit.fillna(0.0).to_numpy(dtype=float)
 
-    pred_class = knn.predict(new_sample_scaled)[0]
-    distances, indices = knn.kneighbors(new_sample_scaled)
+    sampel_scaled = scaler.transform(sampel_input) if normalisasi else sampel_input
+    pred_classes = knn.predict(sampel_scaled)
+    distances, indices = knn.kneighbors(sampel_scaled)
 
+    # Fokus detail untuk sampel pertama (atau satu-satunya sampel)
+    sl, sw, pl, pw = sampel_input[0]
+    pred_class = pred_classes[0]
     neighbors_classes = y_train[indices[0]]
     vote_count = int(np.sum(neighbors_classes == pred_class))
     vote_percentage = int((vote_count / k_efektif) * 100)
 
-    st.markdown(f"""
-    <div class="prediction-card">
-        <div class="prediction-title">✅ HASIL PREDIKSI: {pred_class}</div>
-        <div class="prediction-sub">Voting Mayoritas: {vote_count} dari {k_efektif} tetangga terdekat ({vote_percentage}% {pred_class})</div>
-    </div>
-    """, unsafe_allow_html=True)
+    if int(jumlah_uji_baru) == 1:
+        st.markdown(f"""
+        <div class="prediction-card">
+            <div class="prediction-title">✅ HASIL PREDIKSI: {pred_class}</div>
+            <div class="prediction-sub">Voting Mayoritas: {vote_count} dari {k_efektif} tetangga terdekat ({vote_percentage}% {pred_class})</div>
+        </div>
+        """, unsafe_allow_html=True)
+    else:
+        df_hasil_multi = pd.DataFrame({
+            "Sampel Ke-": range(1, int(jumlah_uji_baru) + 1),
+            "Sepal Length": sampel_input[:, 0],
+            "Sepal Width": sampel_input[:, 1],
+            "Petal Length": sampel_input[:, 2],
+            "Petal Width": sampel_input[:, 3],
+            "Hasil Prediksi Spesies": pred_classes
+        })
+        st.success(f"Berhasil memprediksi {int(jumlah_uji_baru)} data baru:")
+        st.dataframe(df_hasil_multi, use_container_width=True, hide_index=True)
 
 st.write("")
 
@@ -221,7 +277,10 @@ col_left, col_right = st.columns([1.1, 1.0])
 
 with col_left:
     with st.container(border=True):
-        st.markdown(f'<div class="section-header">2. Visualisasi Fitur & {k_efektif} Tetangga Terdekat (Petal Length vs Petal Width)</div>', unsafe_allow_html=True)
+        st.markdown(
+            f'<div class="section-header">2. Visualisasi Fitur & {k_efektif} Tetangga Terdekat (Petal Length vs Petal Width)</div>',
+            unsafe_allow_html=True
+        )
 
         fig, ax = plt.subplots(figsize=(6.5, 4.2))
         colors = {
@@ -241,7 +300,7 @@ with col_left:
                 s=45
             )
 
-        ax.scatter(pl, pw, color='red', marker='*', s=200, label='Data Baru', zorder=5)
+        ax.scatter(pl, pw, color='red', marker='*', s=200, label='Data Baru #1', zorder=5)
 
         furthest_neighbor_idx = indices[0][-1]
         radius_pl = abs(X_train[furthest_neighbor_idx, 2] - pl)
@@ -268,7 +327,10 @@ with col_left:
 
 with col_right:
     with st.container(border=True):
-        st.markdown(f'<div class="section-header">3. Perhitungan {k_efektif} Tetangga Terdekat (Jarak Euclidean)</div>', unsafe_allow_html=True)
+        st.markdown(
+            f'<div class="section-header">3. Perhitungan {k_efektif} Tetangga Terdekat ({metrik})</div>',
+            unsafe_allow_html=True
+        )
 
         rank_list = list(range(1, k_efektif + 1))
         rows_list = [f"#{idx}" for idx in indices[0]]
@@ -283,7 +345,7 @@ with col_right:
             "Rank": rank_list,
             "No. Baris": rows_list,
             "Spesies": species_list,
-            "Jarak Euclidean": dist_list,
+            "Jarak": dist_list,
             "Fitur (SL, SW, PL, PW)": features_list
         })
 
@@ -291,7 +353,7 @@ with col_right:
 
         st.markdown(f"""
         <div style="background-color: #F8FAFC; padding: 10px; border-radius: 6px; border-left: 4px solid #3B82F6; font-size: 13px; font-weight: 500; color: #334155;">
-            Hasil Voting: {vote_count} {pred_class} → Terpilih {pred_class}
+            Hasil Voting (Sampel #1): {vote_count} {pred_class} → Terpilih {pred_class}
         </div>
         """, unsafe_allow_html=True)
 
@@ -299,7 +361,10 @@ st.write("")
 
 # --- SECTION 4: EVALUASI MODEL PADA DATA UJI ---
 with st.container(border=True):
-    st.markdown(f'<div class="section-header">4. Evaluasi Model pada Data Uji (Otomatis: {test_size} Sampel)</div>', unsafe_allow_html=True)
+    st.markdown(
+        f'<div class="section-header">4. Evaluasi Model pada Data Uji ({int(test_size)} Sampel)</div>',
+        unsafe_allow_html=True
+    )
 
     col_eval1, col_eval2, col_eval3 = st.columns([1, 1.2, 1.5])
 
@@ -313,15 +378,15 @@ with st.container(border=True):
             <div style="font-size: 14px; color: #64748B; font-weight: 500; margin-bottom: 5px;">Akurasi Pengujian (K={k_efektif}):</div>
             <div class="metric-value">{acc * 100:.1f}%</div>
             <div style="font-size: 13px; color: #475569; margin-top: 5px;">
-                {correct_count} dari {test_size} Sampel Terprediksi Benar<br>
-                <span style="color: #94A3B8;">(Otomatis: {test_size} Sampel)</span>
+                {correct_count} dari {int(test_size)} Sampel Terprediksi Benar<br>
+                <span style="color: #94A3B8;">(Data Uji Manual: {int(test_size)} Sampel)</span>
             </div>
         </div>
         """, unsafe_allow_html=True)
 
     with col_eval2:
         st.markdown(
-            f"<div style='font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 5px;'>Confusion Matrix (Total: {test_size} Sampel)</div>",
+            f"<div style='font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 5px;'>Confusion Matrix (Total: {int(test_size)} Sampel)</div>",
             unsafe_allow_html=True
         )
         all_classes = ['Iris-setosa', 'Iris-versicolor', 'Iris-virginica']
@@ -339,7 +404,7 @@ with st.container(border=True):
         k_values = list(range(1, max_k_plot + 1))
         accuracies = []
         for k_val in k_values:
-            test_knn = KNeighborsClassifier(n_neighbors=k_val, metric='euclidean')
+            test_knn = KNeighborsClassifier(n_neighbors=k_val, metric=metric_param)
             test_knn.fit(X_train_scaled, y_train)
             accuracies.append(accuracy_score(y_test, test_knn.predict(X_test_scaled)))
 
