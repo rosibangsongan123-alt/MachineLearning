@@ -1,6 +1,7 @@
-streamlit>=1.46
+streamlit
 pandas
 numpy
 scikit-learn
-matplotlib
 openpyxl
+matplotlib 
+seaborn
