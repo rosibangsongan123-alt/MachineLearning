@@ -14,6 +14,15 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
+# Inisialisasi state agar Nilai K (Manual) selalu aktif & tidak pernah terkunci
+if "gunakan_k_terbaik" not in st.session_state:
+    st.session_state.gunakan_k_terbaik = False
+if "nilai_k_manual" not in st.session_state:
+    st.session_state.nilai_k_manual = 5
+
+def on_manual_k_change():
+    st.session_state.gunakan_k_terbaik = False
+
 # Custom CSS untuk gaya visual
 st.markdown("""
     <style>
@@ -123,7 +132,7 @@ with st.sidebar:
         help=f"Masukkan jumlah data uji (maksimal {maks_test} agar Train + Test ≤ 100)"
     )
 
-    # 3. Pengganti Kolom Akurasi: Pencarian Nilai K Terbaik (Grid Search)
+    # 3. Pencarian Nilai K Terbaik (Grid Search)
     batas_k = st.number_input(
         "Batas Pencarian Nilai K Terbaik (1 - Max K)",
         min_value=2,
@@ -135,8 +144,8 @@ with st.sidebar:
     slot_hasil_k_terbaik = st.empty()
     gunakan_k_terbaik = st.checkbox(
         "Otomatis Gunakan Nilai K Terbaik",
-        value=True,
-        help="Centang agar model langsung memakai nilai K terbaik hasil pencarian"
+        key="gunakan_k_terbaik",
+        help="Centang jika ingin model otomatis memakai nilai K terbaik hasil pencarian"
     )
 
     # 4. Input Manual Data Baru / Prediksi (Uji)
@@ -159,14 +168,19 @@ with st.sidebar:
 
     st.markdown("### ⚙️ PARAMETER KNN")
 
+    # Pastikan nilai K manual tidak melebihi jumlah data train
+    if st.session_state.nilai_k_manual > int(train_size):
+        st.session_state.nilai_k_manual = int(train_size)
+
+    # Kotak Nilai K (Manual) selalu aktif dan bisa diklik kapan saja
     nilai_k_manual = st.number_input(
         "Nilai K (Manual)",
         min_value=1,
         max_value=int(train_size),
-        value=min(5, int(train_size)),
         step=1,
-        disabled=gunakan_k_terbaik,
-        help="Aktif jika opsi 'Otomatis Gunakan Nilai K Terbaik' tidak dicentang"
+        key="nilai_k_manual",
+        on_change=on_manual_k_change,
+        help="Ketik angka K secara manual (1 sampai jumlah Data Train)"
     )
 
     metrik = st.selectbox(
