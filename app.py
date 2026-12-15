@@ -105,7 +105,7 @@ with st.sidebar:
         "Jumlah Data Train (Latih)",
         min_value=10,
         max_value=95,
-        value=90,
+        value=80,
         step=1,
         help="Masukkan jumlah data latih (10 - 95)"
     )
@@ -118,20 +118,25 @@ with st.sidebar:
         "Jumlah Data Test (Uji)",
         min_value=5,
         max_value=maks_test,
-        value=min(10, maks_test),
+        value=min(20, maks_test),
         step=1,
         help=f"Masukkan jumlah data uji (maksimal {maks_test} agar Train + Test ≤ 100)"
     )
 
-    # 3. Input Manual Akurasi (0% - 100%) -> Ditempatkan tepat di atas Data Baru
-    akurasi_manual = st.number_input(
-        "Akurasi (%) - Manual",
-        min_value=0.0,
-        max_value=100.0,
-        value=100.0,
-        step=1.0,
-        format="%.1f",
-        help="Masukkan persentase akurasi secara manual (maksimal 100%)"
+    # 3. Pengganti Kolom Akurasi: Pencarian Nilai K Terbaik (Grid Search)
+    batas_k = st.number_input(
+        "Batas Pencarian Nilai K Terbaik (1 - Max K)",
+        min_value=2,
+        max_value=int(train_size),
+        value=min(20, int(train_size)),
+        step=1,
+        help="Sistem akan menguji nilai K dari 1 sampai batas ini untuk menemukan K dengan akurasi tertinggi"
+    )
+    slot_hasil_k_terbaik = st.empty()
+    gunakan_k_terbaik = st.checkbox(
+        "Otomatis Gunakan Nilai K Terbaik",
+        value=True,
+        help="Centang agar model langsung memakai nilai K terbaik hasil pencarian"
     )
 
     # 4. Input Manual Data Baru / Prediksi (Uji)
@@ -139,7 +144,7 @@ with st.sidebar:
         "Data Baru / Prediksi (Uji)",
         min_value=0,
         max_value=len(df_extra),
-        value=1,
+        value=10,
         step=1,
         help="Tambahan sampel uji untuk evaluasi model (0 - 50)"
     )
@@ -154,12 +159,14 @@ with st.sidebar:
 
     st.markdown("### ⚙️ PARAMETER KNN")
 
-    nilai_k = st.number_input(
+    nilai_k_manual = st.number_input(
         "Nilai K (Manual)",
         min_value=1,
         max_value=int(train_size),
         value=min(5, int(train_size)),
-        step=1
+        step=1,
+        disabled=gunakan_k_terbaik,
+        help="Aktif jika opsi 'Otomatis Gunakan Nilai K Terbaik' tidak dicentang"
     )
 
     metrik = st.selectbox(
@@ -214,16 +221,41 @@ else:
     X_train_scaled = X_train
     X_eval_scaled = X_eval
 
-# Latih Model KNN
-k_efektif = min(int(nilai_k), len(X_train))
+# --- PROSES MENCARI NILAI K TERBAIK (GRID SEARCH 1 .. BATAS_K) ---
 metric_param = 'euclidean' if metrik == "Euclidean Distance" else 'manhattan'
+max_k_search = min(int(batas_k), len(X_train))
+k_values = list(range(1, max_k_search + 1))
+accuracies = []
+
+for k_val in k_values:
+    test_knn = KNeighborsClassifier(n_neighbors=k_val, metric=metric_param)
+    test_knn.fit(X_train_scaled, y_train)
+    accuracies.append(accuracy_score(y_eval, test_knn.predict(X_eval_scaled)) * 100.0)
+
+idx_terbaik = int(np.argmax(accuracies))
+k_terbaik = k_values[idx_terbaik]
+akurasi_terbaik = accuracies[idx_terbaik]
+
+# Tampilkan hasil K Terbaik langsung di sidebar tepat di atas Data Baru
+slot_hasil_k_terbaik.success(
+    f"🏆 Nilai K Terbaik (1–{max_k_search}): **K = {k_terbaik}** (Akurasi: **{akurasi_terbaik:.1f}%**)"
+)
+
+# Tentukan nilai K yang dipakai model utama
+if gunakan_k_terbaik:
+    k_efektif = k_terbaik
+else:
+    k_efektif = min(int(nilai_k_manual), len(X_train))
+
+# Latih Model KNN Utama
 knn = KNeighborsClassifier(n_neighbors=k_efektif, metric=metric_param)
 knn.fit(X_train_scaled, y_train)
 
 # --- HALAMAN UTAMA ---
 st.markdown('<div class="main-title">Aplikasi Klasifikasi KNN - Dataset Iris</div>', unsafe_allow_html=True)
+mode_k_label = f"K Terbaik = {k_efektif}" if gunakan_k_terbaik else f"K Manual = {k_efektif}"
 st.markdown(
-    f'<div class="sub-title">Prediksi Spesies Bunga Iris Menggunakan Perhitungan K-Nearest Neighbors (K = {k_efektif}) - Data Manual</div>',
+    f'<div class="sub-title">Prediksi Spesies Bunga Iris Menggunakan Perhitungan K-Nearest Neighbors ({mode_k_label})</div>',
     unsafe_allow_html=True
 )
 
@@ -361,18 +393,17 @@ with st.container(border=True):
     col_eval1, col_eval2, col_eval3 = st.columns([1, 1.2, 1.5])
 
     y_eval_pred = knn.predict(X_eval_scaled)
-    acc_sistem = accuracy_score(y_eval, y_eval_pred)
-    acc_tampil = float(akurasi_manual)
-    correct_manual = int(round((acc_tampil / 100.0) * total_eval))
+    acc_sistem = accuracy_score(y_eval, y_eval_pred) * 100.0
+    correct_count = int(np.sum(y_eval == y_eval_pred))
 
     with col_eval1:
         st.markdown(f"""
         <div class="metric-box">
             <div style="font-size: 14px; color: #64748B; font-weight: 500; margin-bottom: 5px;">Akurasi Pengujian (K={k_efektif}):</div>
-            <div class="metric-value">{acc_tampil:.1f}%</div>
+            <div class="metric-value">{acc_sistem:.1f}%</div>
             <div style="font-size: 13px; color: #475569; margin-top: 5px;">
-                {correct_manual} dari {total_eval} Sampel Terprediksi Benar<br>
-                <span style="color: #94A3B8;">(Akurasi Sistem KNN: {acc_sistem * 100:.1f}%)</span>
+                {correct_count} dari {total_eval} Sampel Terprediksi Benar<br>
+                <span style="color: #15803D; font-weight: 600;">K Terbaik: K = {k_terbaik} ({akurasi_terbaik:.1f}%)</span>
             </div>
         </div>
         """, unsafe_allow_html=True)
@@ -389,24 +420,17 @@ with st.container(border=True):
 
     with col_eval3:
         st.markdown(
-            "<div style='font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 5px;'>Akurasi vs Nilai K (1-20)</div>",
+            f"<div style='font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 5px;'>Akurasi vs Nilai K (1–{max_k_search}) | K Terbaik = {k_terbaik}</div>",
             unsafe_allow_html=True
         )
 
-        max_k_plot = min(20, len(X_train))
-        k_values = list(range(1, max_k_plot + 1))
-        accuracies = []
-        for k_val in k_values:
-            test_knn = KNeighborsClassifier(n_neighbors=k_val, metric=metric_param)
-            test_knn.fit(X_train_scaled, y_train)
-            accuracies.append(accuracy_score(y_eval, test_knn.predict(X_eval_scaled)) * 100.0)
-
         fig_k, ax_k = plt.subplots(figsize=(6, 2.5))
-        ax_k.plot(k_values, accuracies, marker='o', color='#3B82F6', linewidth=2, markersize=4, label='Akurasi Sistem')
-        ax_k.axhline(y=acc_tampil, color='#22C55E', linestyle=':', linewidth=1.5, label=f'Akurasi Input ({acc_tampil:.1f}%)')
-        ax_k.axvline(x=k_efektif, color='#EF4444', linestyle='--', alpha=0.7)
+        ax_k.plot(k_values, accuracies, marker='o', color='#3B82F6', linewidth=2, markersize=4, label='Akurasi')
+        ax_k.scatter([k_terbaik], [akurasi_terbaik], color='#16A34A', s=90, zorder=5, label=f'K Terbaik (K={k_terbaik})')
+        ax_k.axvline(x=k_efektif, color='#EF4444', linestyle='--', alpha=0.7, label=f'K Aktif (K={k_efektif})')
         ax_k.set_ylim(0, 105)
-        ax_k.set_xticks(range(1, max_k_plot + 1, 2))
+        step_ticks = 2 if max_k_search > 10 else 1
+        ax_k.set_xticks(range(1, max_k_search + 1, step_ticks))
         ax_k.set_xlabel("Nilai K", fontsize=8)
         ax_k.set_ylabel("Akurasi (%)", fontsize=8)
         ax_k.legend(fontsize=7, loc='lower right')
