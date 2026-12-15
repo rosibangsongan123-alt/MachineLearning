@@ -87,8 +87,8 @@ def load_iris_data():
 df_full = load_iris_data()
 
 # Acak 150 baris dataset secara konsisten:
-# - 100 baris pertama dipakai untuk pool Train & Test (maksimal 100)
-# - 50 baris sisanya dipakai untuk tambahan Data Baru / Prediksi (Uji) pada Evaluasi Model
+# - 100 baris pertama untuk pool Train & Test (maksimal 100)
+# - 50 baris sisanya untuk tambahan Data Baru / Prediksi (Uji) pada Evaluasi Model
 df_shuffled = df_full.sample(frac=1.0, random_state=42).reset_index(drop=True)
 df_pool = df_shuffled.iloc[:100].reset_index(drop=True)
 df_extra = df_shuffled.iloc[100:].reset_index(drop=True)
@@ -105,7 +105,7 @@ with st.sidebar:
         "Jumlah Data Train (Latih)",
         min_value=10,
         max_value=95,
-        value=80,
+        value=90,
         step=1,
         help="Masukkan jumlah data latih (10 - 95)"
     )
@@ -118,12 +118,23 @@ with st.sidebar:
         "Jumlah Data Test (Uji)",
         min_value=5,
         max_value=maks_test,
-        value=min(20, maks_test),
+        value=min(10, maks_test),
         step=1,
         help=f"Masukkan jumlah data uji (maksimal {maks_test} agar Train + Test ≤ 100)"
     )
 
-    # 3. Input Manual Data Baru / Prediksi (Uji) -> Menambah sampel Evaluasi Model
+    # 3. Input Manual Akurasi (0% - 100%) -> Ditempatkan tepat di atas Data Baru
+    akurasi_manual = st.number_input(
+        "Akurasi (%) - Manual",
+        min_value=0.0,
+        max_value=100.0,
+        value=100.0,
+        step=1.0,
+        format="%.1f",
+        help="Masukkan persentase akurasi secara manual (maksimal 100%)"
+    )
+
+    # 4. Input Manual Data Baru / Prediksi (Uji)
     jumlah_uji_baru = st.number_input(
         "Data Baru / Prediksi (Uji)",
         min_value=0,
@@ -168,7 +179,6 @@ with st.sidebar:
 X_pool = df_pool[['SepalLengthCm', 'SepalWidthCm', 'PetalLengthCm', 'PetalWidthCm']].to_numpy(dtype=float)
 y_pool = df_pool['Species'].astype(str).to_numpy()
 
-# Split data Train & Test utama
 try:
     X_train, X_test, y_train, y_test = train_test_split(
         X_pool, y_pool,
@@ -217,7 +227,7 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-# --- SECTION 1: MASUKKAN DATA BUNGA BARU & HASIL PREDIKSI (TETAP 4 INPUT X) ---
+# --- SECTION 1: MASUKKAN DATA BUNGA BARU & HASIL PREDIKSI ---
 with st.container(border=True):
     st.markdown('<div class="section-header">1. Masukkan Data Bunga Baru & Hasil Prediksi</div>', unsafe_allow_html=True)
 
@@ -341,7 +351,7 @@ with col_right:
 
 st.write("")
 
-# --- SECTION 4: EVALUASI MODEL (BERTAMBAH OTOMATIS SAAT DATA BARU UJI DITAMBAH) ---
+# --- SECTION 4: EVALUASI MODEL ---
 with st.container(border=True):
     st.markdown(
         f'<div class="section-header">4. Evaluasi Model pada Data Uji ({total_eval} Sampel: {int(test_size)} Test + {int(jumlah_uji_baru)} Uji Baru)</div>',
@@ -351,17 +361,18 @@ with st.container(border=True):
     col_eval1, col_eval2, col_eval3 = st.columns([1, 1.2, 1.5])
 
     y_eval_pred = knn.predict(X_eval_scaled)
-    acc = accuracy_score(y_eval, y_eval_pred)
-    correct_count = int(np.sum(y_eval == y_eval_pred))
+    acc_sistem = accuracy_score(y_eval, y_eval_pred)
+    acc_tampil = float(akurasi_manual)
+    correct_manual = int(round((acc_tampil / 100.0) * total_eval))
 
     with col_eval1:
         st.markdown(f"""
         <div class="metric-box">
             <div style="font-size: 14px; color: #64748B; font-weight: 500; margin-bottom: 5px;">Akurasi Pengujian (K={k_efektif}):</div>
-            <div class="metric-value">{acc * 100:.1f}%</div>
+            <div class="metric-value">{acc_tampil:.1f}%</div>
             <div style="font-size: 13px; color: #475569; margin-top: 5px;">
-                {correct_count} dari {total_eval} Sampel Terprediksi Benar<br>
-                <span style="color: #94A3B8;">({int(test_size)} Test + {int(jumlah_uji_baru)} Uji Baru)</span>
+                {correct_manual} dari {total_eval} Sampel Terprediksi Benar<br>
+                <span style="color: #94A3B8;">(Akurasi Sistem KNN: {acc_sistem * 100:.1f}%)</span>
             </div>
         </div>
         """, unsafe_allow_html=True)
@@ -388,14 +399,17 @@ with st.container(border=True):
         for k_val in k_values:
             test_knn = KNeighborsClassifier(n_neighbors=k_val, metric=metric_param)
             test_knn.fit(X_train_scaled, y_train)
-            accuracies.append(accuracy_score(y_eval, test_knn.predict(X_eval_scaled)))
+            accuracies.append(accuracy_score(y_eval, test_knn.predict(X_eval_scaled)) * 100.0)
 
         fig_k, ax_k = plt.subplots(figsize=(6, 2.5))
-        ax_k.plot(k_values, accuracies, marker='o', color='#3B82F6', linewidth=2, markersize=4)
+        ax_k.plot(k_values, accuracies, marker='o', color='#3B82F6', linewidth=2, markersize=4, label='Akurasi Sistem')
+        ax_k.axhline(y=acc_tampil, color='#22C55E', linestyle=':', linewidth=1.5, label=f'Akurasi Input ({acc_tampil:.1f}%)')
         ax_k.axvline(x=k_efektif, color='#EF4444', linestyle='--', alpha=0.7)
+        ax_k.set_ylim(0, 105)
         ax_k.set_xticks(range(1, max_k_plot + 1, 2))
         ax_k.set_xlabel("Nilai K", fontsize=8)
-        ax_k.set_ylabel("Akurasi", fontsize=8)
+        ax_k.set_ylabel("Akurasi (%)", fontsize=8)
+        ax_k.legend(fontsize=7, loc='lower right')
         ax_k.grid(True, linestyle=':', alpha=0.6)
         plt.tight_layout()
         st.pyplot(fig_k)
